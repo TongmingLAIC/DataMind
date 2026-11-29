@@ -1,0 +1,43 @@
+{
+  "name": "datamind-context",
+  "version": "2.1.0",
+  "description": "Shared workspace data tools and Skills for Codex.",
+  "author": {
+    "name": "DataMind contributors",
+    "url": "https://github.com/OpenDCAI/DataMind"
+  },
+  "homepage": "https://github.com/OpenDCAI/DataMind",
+  "repository": "https://github.com/OpenDCAI/DataMind",
+  "license": "Apache-2.0",
+  "keywords": [
+    "rag",
+    "graphrag",
+    "knowledge-base",
+    "memory",
+    "codex"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "DataMind Context",
+    "shortDescription": "Connect Codex directly to KB, SQL, Graph, Skills and Memory",
+    "longDescription": "Codex owns planning, ingestion reasoning and retrieval. DataMind supplies shared data tools, evidence, write receipts and immutable workspace revisions.",
+    "developerName": "DataMind contributors",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://opendcai.github.io/DataMind-Doc/",
+    "defaultPrompt": [
+      "用 DataMind 使用这个文件夹：",
+      "用 DataMind 问：",
+      "用 DataMind 更新这个文件夹："
+    ],
+    "brandColor": "#2563EB",
+    "composerIcon": "./assets/datamind-context.svg",
+    "logo": "./assets/datamind-context.svg",
+    "screenshots": []
+  }
+}
