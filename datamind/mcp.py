@@ -191,7 +191,8 @@ async def execute(name, arguments):
 
 
 
-def handle(message):
+async def handle_async(message):
+    """JSON-RPC dispatcher shared by the stdio and Streamable HTTP transports."""
     request_id = message.get('id')
     if request_id is None:
         return None
@@ -206,7 +207,7 @@ def handle(message):
         elif method == 'tools/list':
             result = {'tools': list(definitions().values())}
         elif method == 'tools/call':
-            value = asyncio.run(execute(params.get('name', ''), params.get('arguments') or {}))
+            value = await execute(params.get('name', ''), params.get('arguments') or {})
             result = {'content': [{'type': 'text', 'text': json.dumps(value, ensure_ascii=False, default=str)}],
                       'structuredContent': value}
         else:
@@ -214,6 +215,11 @@ def handle(message):
     except Exception as exc:
         result = {'isError': True, 'content': [{'type': 'text', 'text': f'{type(exc).__name__}: {exc}'}]}
     return {'jsonrpc': '2.0', 'id': request_id, 'result': result}
+
+
+def handle(message):
+    """Synchronous wrapper kept for the stdio transport."""
+    return asyncio.run(handle_async(message))
 
 
 def main():

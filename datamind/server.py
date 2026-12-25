@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from datamind import __version__
 from datamind.data_plane import DataPlane, build_data_plane
 from datamind.host import CodexHost
+from datamind.mcp_http import router as mcp_router
 from datamind.workspace import Workspace
 from datamind.config import DataSettings
 from datamind.config import Settings
@@ -67,7 +68,14 @@ app.add_middleware(
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Mcp-Session-Id"],
 )
+
+# ── MCP over Streamable HTTP ──────────────────────────────────────────────
+# Mounts the same JSON-RPC dispatcher the stdio transport uses, so an HTTP
+# client and a stdio client see an identical tool surface. Single-tenant:
+# the process serves one DATAMIND_PROFILE, so no per-request context is needed.
+app.include_router(mcp_router)
 
 # ── Static files (frontend) ────────────────────────────────────────────────
 # Resolution order:

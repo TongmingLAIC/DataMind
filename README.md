@@ -1,197 +1,149 @@
-# DataMind
+# DataMind MCP 服务部署说明
 
-**The shared workspace data layer for Codex.** Codex reasons, ingests and retrieves;
-DataMind stores data, executes tools, and returns evidence and write receipts.
+本目录是 `DataMind` 的 MCP 服务化版本。  
+在原 `DataMind` 基础上修改，增加 HTTP 传输层。
 
-[中文](./README_zh.md) · [Codex plugin](./plugins/datamind-context/) ·
-[CI](https://github.com/OpenDCAI/DataMind/actions/workflows/python-ci.yml) ·
-[Documentation](https://opendcai.github.io/DataMind-Doc/)
 
-```text
-Local Codex (personal)         Codex SDK (enterprise host)
-          └──────── main Codex agent ────────┘
-                       Skills + MCP
-                            │
-            shared DataMind data tools
-          KB · SQL · Graph · Skills · Memory
-        evidence · receipts · workspace revisions
-```
+## 一、环境准备
 
-The plugin, official Codex SDK integration, CLI, HTTP API and browser UI share
-the same data layer. Codex is the main agent for ingestion and retrieval.
-DataMind contains no StoreAgent/RetrieveAgent implementation or Claude SDK agent
-backend. Generic native loop primitives remain only for deterministic baseline
-experiments; product entry points do not assemble them.
+需要 Python 3.11+。依赖与原版一致，共 21 个。
 
-## Five surfaces
-
-- **KB:** document chunks and semantic search; requires an embedding provider.
-- **SQL:** exact records, joins and aggregation; Codex generates read-only SQL.
-- **Graph:** typed entities and supported relationships. Relation names are
-  extensible strings. Codex extracts triples; DataMind validates and stores them.
-  `graph_schema` → `graph_search_entities` → `graph_neighbors` / `graph_traverse`
-  supports discovery and bounded exploration. NetworkX + JSON remains the local backend.
-- **Skills:** versioned reusable procedures, loaded on demand and recorded in write receipts.
-- **Memory:** durable user facts and preferences, with profile/session scope.
-
-Direct Graph, SQL, Skills and Memory tools do not need a DataMind conversation-model
-key. Embedding models are separate from the main Codex model. Use `simple` or `hybrid` with direct tools. An explicitly supplied capability
-text client can support custom pipelines without adding an agent loop.
-
-## Quick start
-
-### Personal: local Codex plugin
+**首次部署**：
 
 ```bash
-python -m pip install -e .
-./scripts/install_codex_plugin.sh
+cd D:\path\to\datamind-mcp
+pip install -e .
 ```
 
-In Codex, ask DataMind to ingest a folder or answer from an existing workspace.
-The plugin Skill guides Codex to select procedures with `skill_get`, inspect
-sources, extract relationships, invoke data tools and check receipts.
+装完确认当前 `python` 指向的是装好依赖的环境：
+```bash
+python -c "import chromadb, fastapi, uvicorn, jsonschema, sqlglot, pypdf; print('ok')"
+```
+输出 `ok` 即就绪。
 
-For KB, configure a dedicated embedding endpoint; example for OpenAI embeddings:
+
+
+## 二、启动
+
+### 2.1 Windows PowerShell
+
+
+
+```powershell
+# 切到项目目录（替换为实际路径）
+cd D:\datamind-mcp
+
+$env:DATAMIND_PROFILE           = "default"
+$env:DATAMIND_DATA_ROOT         = "D:\datamind-data"
+$env:DATAMIND_ENABLED_SURFACES  = '["kb","db","graph"]'
+$env:DATAMIND_MCP_HOST          = "0.0.0.0"
+$env:DATAMIND_MCP_PORT          = "8765"
+
+python -m datamind.mcp_http
+```
+
+
+### 2.2 Linux / macOS / Git Bash
 
 ```bash
-export DATAMIND__EMBEDDING__API_KEY=...
-export DATAMIND__EMBEDDING__API_BASE=https://api.openai.com/v1
-export DATAMIND__EMBEDDING__MODEL=text-embedding-3-small
+cd /path/to/datamind-mcp
+
+export DATAMIND_PROFILE=default
+export DATAMIND_DATA_ROOT=/data/datamind
+export DATAMIND_ENABLED_SURFACES='["kb","db","graph"]'
+export DATAMIND_MCP_HOST=0.0.0.0
+export DATAMIND_MCP_PORT=8765
+
+python -m datamind.mcp_http
 ```
 
-The standalone MCP transport is also installed in the wheel:
+### 2.3 与原版 Web 界面同进程
 
 ```bash
-python -m datamind.mcp
+python -m uvicorn datamind.server:app --host 0.0.0.0 --port 8000
 ```
 
-### Enterprise integration: official Codex SDK
+此时 `/mcp` 与 `/api/*` 共用同一进程。
+
+启动成功后端点：`http://<host>:8765/mcp`
+
+
+
+## 三、配置项
+
+| 变量                          | 必填 | 说明                                     |
+| --------------------------- | -- | -------------------------------------- |
+| `DATAMIND_PROFILE`          | 是  | 空间名。一个进程只服务一个空间                        |
+| `DATAMIND_DATA_ROOT`        | 是  | 数据根目录                                  |
+| `DATAMIND_ENABLED_SURFACES` | 是  | 暴露的数据面，JSON 数组，如 `["kb","db","graph"]` |
+| `DATAMIND_MCP_HOST`         | 否  | 监听地址，默认 `127.0.0.1`                    |
+| `DATAMIND_MCP_PORT`         | 否  | 监听端口，默认 `8765`                         |
+| `DATAMIND_MCP_TOKEN`        | 否  | 设置后强制 Bearer 鉴权                        |
+
+
+
+## 四、客户端接入
+
+OpenClaw 系（Co-Claw 等）：
 
 ```bash
-python -m pip install -e '.[codex]'
+openclaw mcp add datamind \
+  --url http://<服务地址>:8765/mcp \
+  --transport streamable-http \
+  --include 'datamind_*'
 ```
 
-```python
-from datamind.codex import CodexSession
-
-async def run():
-    async with CodexSession(
-        workspace="/srv/workspaces/team-a",
-        data_root="/srv/datamind",
-        profile="team-a",  # selected by the authenticated host
-    ) as session:
-        result = await session.run("Read the ingestion Skill and import this workspace.")
-        return result.final_response
-```
-
-Authenticate Codex in the host environment. The integration uses the official
-`openai-codex` Python SDK and inherits the configured model unless explicitly
-overridden. Each session owns its Codex thread and profile-bound MCP subprocess.
-The application owns authentication, tenant authorization, scheduling, budgets
-and cancellation. A caller-supplied profile is not authorization.
-
-SDK concurrency does not turn NetworkX JSON into a concurrent remote graph store.
-Use local live graph writes with one writer; the workspace coordinator supports
-concurrent builds through compare-and-swap publication on one host. Distributed
-storage coordination remains separate work.
-
-### Python: direct data tools
-
-```python
-from datamind.config import DataSettings
-from datamind.data_plane import build_data_plane
-
-async def graph_lookup():
-    data = await build_data_plane(DataSettings(), enable={"graph"})
-    try:
-        return await data.call("graph_neighbors", {"entity": "Project A"})
-    finally:
-        await data.aclose()
-```
-
-`DataPlane.call` validates arguments, applies hooks and records write receipts.
-Main-agent planning, semantic extraction and answer synthesis stay outside DataMind.
-
-For custom endpoints and unattended tool authorization, see
-[Codex gateway deployment](./docs/CODEX_GATEWAY_DEPLOYMENT.md).
-
-## Dynamic workspaces and consistent reads
-
-1. Start `datamind_operation_begin(mode="write")` and fetch `workspace-ingest`.
-2. `datamind_workspace_prepare(path)` returns a source inventory with SHA-256 versions.
-3. Codex reads documents and submits `datamind_workspace_publish(path, surfaces,
-   graph_sources=[{uri, version, triples}, ...])`. Include an explicit empty list
-   for each new or changed document without relations (snapshot mode requires all documents). Set `truncated=true` when appropriate.
-4. DataMind validates source versions, materializes the selected surfaces privately,
-   reuses completed source checkpoints, then publishes one complete revision.
-   Failed or conflicting publications preserve the previous head.
-5. Start `datamind_operation_begin(mode="read")` to pin the published revision.
-   Reuse its `operation_id` across KB, SQL, graph and raw-evidence calls. Concurrent
-   publication does not move that reader. Start another operation to see newer data.
-
-Every tool after operation_begin requires the operation_id. Fetching a Skill
-persists its version/hash for subsequent receipts in that operation. Skills and
-Memory stay live profile context; they are outside the business-data snapshot.
-
-Incremental workspaces share immutable sources, source-scoped SQLite graph assertions,
-LanceDB vector versions and Dolt table trees across revisions. New workspaces keep
-only the latest version by default; choose recent N or all for historical rollback.
-Active readers and protected revisions survive cleanup. Existing snapshot workspaces
-keep their history and migrate explicitly. See [storage and migration](docs/WORKSPACE_STORAGE.md).
-
-Independent `kb_add_path`, `db_import_path`, `graph_replace_source` and explicit
-triple writes remain available. They do not modify published snapshots. For graph
-source replacement, Codex submits triples plus the expected source hash; validation
-happens before retracting old support. `graph_forget_source` removes only that
-source's managed support and preserves the original file and other evidence.
-
-## CLI, HTTP and UI
+启用鉴权时追加：
 
 ```bash
-pip install -e '.[codex]'
-datamind info                       # no model startup
-datamind ask "Who owns Project A?"   # Codex with read-only data access
-datamind store "Import this file"    # same Codex host, authorized writes
-datamind chat                       # /store permits writes, /new resets context
-python -m uvicorn datamind.server:app --host 127.0.0.1 --port 8000
+  --header 'Authorization=Bearer <token>'
 ```
 
-The UI and `/api/ask`, `/api/store`, `/api/chat` call the same Codex host. Read
-requests pin the published revision at admission, and tools enforce that binding
-across calls. With no published workspace, a read request explicitly uses live
-stores. The API's optional `revision` selects a retained historical snapshot.
-Source uploads, direct KB administration, graph status and scoped Memory reads
-remain available. Receipt IDs, request IDs and data-tool evidence are returned
-from actual data calls, including when Codex uses code mode.
+配置文件写法：
 
-## Migration to 2.0
-
-The old `datamind.agent.build_datamind`, StoreAgent/RetrieveAgent classes, role
-prompts, and Claude SDK/CCR agent adapter have been removed. Use `CodexHost` for
-natural-language requests and `build_data_plane` for direct data operations.
-`DATAMIND__CODEX__*` configures the main agent; the old native/sdk backend switch
-no longer selects a product runtime. See [2.0 migration](./docs/LEGACY_RUNTIME.md).
-
-The plugin's direct-tool workflow, source checkpoints, immutable revisions,
-source-scoped graph replacement and rollback remain the same. Prepared graph
-assertions are supplied by Codex; direct Workspace builds do not implicitly
-start a model. Optional explicit text utility clients remain supported for
-custom pipelines and deterministic experiment fixtures.
-
-## Verify
-
-```bash
-pip install -e '.[dev,codex]'
-pytest -q datamind/tests plugins/datamind-context/tests
-python -m datamind.scripts.verify_sqlite_demo
+```json5
+{
+  mcp: {
+    servers: {
+      datamind: {
+        url: "http://<服务地址>:8765/mcp",
+        transport: "streamable-http",
+        enabled: true,
+        toolFilter: { include: ["datamind_*"] }
+      }
+    }
+  }
+}
 ```
 
-GitHub CI covers Python 3.11/3.12, local versioning/recovery, real MySQL/Dolt,
-installed wheels, direct MCP tool execution and official Codex SDK transport.
-SDK tests perform an offline app-server handshake and mocked orchestration;
-paid model reasoning is not part of CI. Passing tests establishes covered
-contracts, not correctness for every possible model response or deployment.
+## 五、注意事项
 
-[Benchmark notes](./docs/BENCHMARK_RUNNER.md) · [Changelog](./CHANGELOG.md)
+**1. `DATAMIND_ENABLED_SURFACES` 必须显式设置。**  
+不设置时会把所有数据面的工具全部暴露，包括尚未配置数据源的面，客户端会看到一堆调用即报错的工具。  
+设成 `["kb","db","graph"]` 时约 39 个工具，不设时约 46 个。
 
-DataMind is released under the [Apache License 2.0](./LICENSE).
+**2. 端口占用。**  
+启动前确认端口空闲，或直接用 `DATAMIND_MCP_PORT` 换一个。
+
+**3. 单用户。**  
+一个进程只服务一个 `DATAMIND_PROFILE`。需要多个空间必须起多个进程，不能在同一进程内切换。
+
+**4. 单实例部署。**  
+workspace 使用文件锁与 SQLite 事务，仅支持单机单实例，不能水平扩展或多副本负载均衡。
+
+**5. 会话不校验。**  
+`initialize` 会返回 `Mcp-Session-Id`，但服务端不校验它。客户端带或不带都能正常工作。  
+如果对接的客户端强制要求服务端校验会话，需要另行调整。
+
+**6. 性能。**  
+每次工具调用都会重建一次数据层连接，单次 `operation_begin` 实测约 0.4 秒。  
+高频调用场景下需要改成常驻连接池。
+
+**7. 鉴权默认关闭。**  
+`DATAMIND_MCP_TOKEN` 未设置时所有请求放行。对外网或不可信网络暴露前必须设置该变量。
+
+**8. 只支持 tools。**  
+不支持 MCP 的 resources、prompts、sampling，与原版 stdio 一致。
+
+**9. 服务端不主动推送。**  
+`GET /mcp` 返回 405。DataMind 是纯请求响应模型，不需要服务端发起的消息流。
